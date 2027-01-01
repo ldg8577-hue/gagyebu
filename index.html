@@ -39,7 +39,7 @@ header{background:var(--bg);color:var(--ink);flex:none;padding-top:calc(env(safe
 h1{font-size:17px;flex:1}
 .month{display:flex;align-items:center;gap:2px;margin-left:-12px}
 .month button{min-width:44px;display:grid;place-items:center}
-.month b{font-size:18px;min-width:106px;text-align:center}
+.month b{font-size:18px;min-width:118px;white-space:nowrap;font-variant-numeric:tabular-nums;text-align:center}
 .month .now{margin-left:auto;padding:0 12px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
 main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .hero .wrap{background:var(--hero);color:var(--hink);width:calc(100% - 28px);max-width:612px;border-radius:22px;padding:18px 20px}
@@ -129,8 +129,8 @@ form .pair{align-items:center;flex-wrap:nowrap}
 </head>
 <body>
 <header><div class="wrap">
-<div class="bar"><h1>가계부</h1></div>
-<div class="month"><button data-act="mon" data-v="-1" aria-label="이전 달"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><b id="ym" aria-live="polite"></b><button data-act="mon" data-v="1" aria-label="다음 달"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><button class="now" id="now" data-act="now" hidden>이번 달로</button></div>
+<div class="bar"><h1>가계부</h1><span class="mut small" id="h1y"></span></div>
+<div class="month"><button data-act="mon" data-v="-1" aria-label="이전 기간"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><b id="ym" aria-live="polite"></b><button data-act="mon" data-v="1" aria-label="다음 기간"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><button class="now" id="now" data-act="now" hidden>이번 기간으로</button></div>
 </div></header>
 <div class="notice" id="notice" role="status"><p class="wrap" id="noticeText">기록을 불러오고 있어요.</p></div>
 <main id="main">
@@ -175,6 +175,17 @@ const iso=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
 const today=()=>iso(new Date());
 const shift=(ym,n)=>{const [y,m]=ym.split('-').map(Number);return iso(new Date(y,m-1+n,1)).slice(0,7)};
 const last=ym=>{const [y,m]=ym.split('-').map(Number);return new Date(y,m,0).getDate()};
+/* 정산 기간: S.ym은 시작일이 들어 있는 달. 시작일이 10이면 '2026-12'는 12월 10일부터 1월 9일까지 */
+const sd=()=>{const n=+S.prefs.startDay;return n>=1&&n<=28?n:10};
+const pkey=d=>+d.slice(8)>=sd()?d.slice(0,7):shift(d.slice(0,7),-1);
+const curP=()=>pkey(today());
+const pstart=p=>p+'-'+p2(sd());
+const pend=p=>sd()===1?p+'-'+p2(last(p)):shift(p,1)+'-'+p2(sd()-1);
+const dnum=d=>{const [y,m,x]=d.split('-').map(Number);return Date.UTC(y,m-1,x)/864e5};
+const plus=(d,n)=>{const [y,m,x]=d.split('-').map(Number);return iso(new Date(y,m-1,x+n))};
+const md=d=>+d.slice(5,7)+'.'+ +d.slice(8);
+const pname=p=>sd()===1?+p.slice(5)+'월':md(pstart(p))+' ~ '+md(pend(p));
+const pitems=p=>{const a=pstart(p),b=pend(p);return [...items(p),...(sd()===1?[]:items(shift(p,1)))].filter(x=>x.d>=a&&x.d<=b)};
 const wd=d=>{const [y,m,x]=d.split('-').map(Number);return '일월화수목금토'[new Date(y,m-1,x).getDay()]};
 const digits=s=>+String(s).replace(/\D/g,'').slice(0,11)||0;
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -194,9 +205,10 @@ const sum=(a,t)=>a.reduce((s,x)=>s+(x.t===t?+x.a||0:0),0);
 const cats=t=>[...BASE[t],...((t==='e'?S.prefs.catsE:S.prefs.catsI)||[])];
 const order=(a,b)=>a.d<b.d?1:a.d>b.d?-1:(b.at||0)-(a.at||0);
 const recs=()=>Object.entries(S.prefs.recurring||{}).filter(([,r])=>r).map(([id,r])=>({id,...r})).sort((a,b)=>a.day-b.day);
-const due=()=>{ if(!S.can||S.ym>today().slice(0,7))return [];
-  const raw=S.months[S.ym]?.items||{};
-  return recs().filter(r=>S.ym>=(r.since||'')&&(raw['r-'+r.id]===undefined||raw['r-'+r.id]===0))};
+/* 고정 항목의 이번 기간 날짜. 기록은 그 날짜가 속한 달 문서에 둔다 */
+const recDate=(r,p)=>{const m=r.day>=sd()?p:shift(p,1);return m+'-'+p2(Math.min(r.day,last(m)))};
+const due=()=>{if(!S.can||S.ym>curP())return [];
+  return recs().filter(r=>{if(S.ym<(r.since||''))return false;const v=S.months[recDate(r,S.ym).slice(0,7)]?.items?.['r-'+r.id];return v===undefined||v===0})};
 
 /* 저장: 문서마다 한 번에 하나씩, 바뀐 항목만 합쳐 쓴다 */
 const queue={};
@@ -220,53 +232,54 @@ const row=(x,dated)=>`<button class="row" data-act="edit" data-id="${esc(x.id)}"
 const blank=(h,p)=>`<div class="empty"><svg viewBox="0 0 132 92" aria-hidden="true"><path d="M12 14h52v68H12z" fill="var(--hero)"/><path d="M68 14h52v68H68z" fill="var(--tint)"/><path d="M64 14h4v68h-4z" fill="var(--track)"/><path d="M76 30h36M76 42h36M76 54h36M76 66h22" stroke="var(--mut)" stroke-width="2"/><circle cx="38" cy="44" r="13" fill="none" stroke="var(--hink)" stroke-width="3"/><path d="M31 40l3.500 9 3.500-9 3.500 9 3.500-9M30 44h16" fill="none" stroke="var(--hink)" stroke-width="2"/></svg><h2>${h}</h2><p class="mut">${p}</p></div>`;
 
 function hero(){
-  const a=items(S.ym),o=sum(a,'e'),i=sum(a,'i'),b=+S.prefs.budget||0,cur=S.ym===today().slice(0,7);
+  const a=pitems(S.ym),o=sum(a,'e'),i=sum(a,'i'),b=+S.prefs.budget||0,cur=S.ym===curP();
   let m;
-  if(b){const left=b-o,days=last(S.ym)-new Date().getDate()+1;
+  if(b){const left=b-o,days=dnum(pend(S.ym))-dnum(today())+1;
     m=`<div class="meter ${left<0?'over':''}"><i style="width:${Math.min(100,o/b*100)}%"></i></div><div class="pair small"><span>예산 ${won(b)}원 중 ${Math.round(o/b*100)}%</span><b>${left<0?won(-left)+'원 초과':won(left)+'원 남음'}</b></div>${cur&&left>0?`<p class="small">오늘부터 하루 ${won(Math.floor(left/days))}원씩 쓸 수 있어요</p>`:''}`}
   else m='<button data-tab="set">한 달 예산 정하기</button>';
-  $('hero').innerHTML=`<p>${+S.ym.slice(5)}월 지출</p><strong class="num">${won(o)}<small>원</small></strong>${m}<div class="pair sum"><span>수입 <b class="num">${won(i)}</b></span><span>수입 − 지출 <b class="num">${i-o<0?'−':''}${won(Math.abs(i-o))}</b></span></div>`}
+  $('hero').innerHTML=`<p>${pname(S.ym)} 지출</p><strong class="num">${won(o)}<small>원</small></strong>${m}<div class="pair sum"><span>수입 <b class="num">${won(i)}</b></span><span>수입 − 지출 <b class="num">${i-o<0?'−':''}${won(Math.abs(i-o))}</b></span></div>`}
 function list(){
   const d=due(),q=$('q').value.trim().toLowerCase(),k=$('kind').value;
   $('fixed').innerHTML=d.length&&!q?`<div class="fixed"><p><b>고정 항목 ${d.length}건</b><br><span class="small num">${won(d.reduce((s,r)=>s+r.a,0))}원 · 아직 기록 전</span></p><button class="pill" data-act="post">기록하기</button></div>`:'';
-  let a=q?Object.keys(S.months).flatMap(items):items(S.ym);
+  let a=q?Object.keys(S.months).flatMap(items):pitems(S.ym);
   if(k)a=a.filter(x=>x.t===k);
   if(q)a=a.filter(x=>[x.m,x.c,x.p,x.a,x.d].join(' ').toLowerCase().includes(q.replace(/(\d),(?=\d)/g,'$1')));
   a.sort(order);
   if(!a.length){$('list').innerHTML=!S.loadedM?'':q||k?blank('찾는 내역이 없어요','검색어나 종류를 바꿔 보세요.'):blank('아직 적은 내역이 없어요','아래 + 버튼으로 첫 내역을 적어 보세요.');return}
   if(q){const more=a.length>200;$('list').innerHTML=`<div class="day"><span>${a.length}건</span><span class="num">지출 ${won(sum(a,'e'))} · 수입 ${won(sum(a,'i'))}</span></div>`+a.slice(0,200).map(x=>row(x,1)).join('')+(more?'<p class="mut small">최근 200건만 보여요.</p>':'');return}
   const g={};a.forEach(x=>(g[x.d]??=[]).push(x));
-  $('list').innerHTML=Object.entries(g).map(([d,r])=>`<div class="day"><span>${+d.slice(8)}일 ${wd(d)}요일</span><span class="num">${[sum(r,'i')&&'+'+won(sum(r,'i')),sum(r,'e')&&'−'+won(sum(r,'e'))].filter(Boolean).join('  ')}</span></div>`+r.map(x=>row(x)).join('')).join('')}
+  $('list').innerHTML=Object.entries(g).map(([d,r])=>`<div class="day"><span>${+d.slice(5,7)}월 ${+d.slice(8)}일 ${wd(d)}요일</span><span class="num">${[sum(r,'i')&&'+'+won(sum(r,'i')),sum(r,'e')&&'−'+won(sum(r,'e'))].filter(Boolean).join('  ')}</span></div>`+r.map(x=>row(x)).join('')).join('')}
 function cal(){
-  const a=items(S.ym),n=last(S.ym),[y,m]=S.ym.split('-').map(Number),off=new Date(y,m-1,1).getDay();
-  if(S.day.slice(0,7)!==S.ym)S.day=S.ym===today().slice(0,7)?today():S.ym+'-01';
+  const a=pitems(S.ym),st=pstart(S.ym),en=pend(S.ym),n=dnum(en)-dnum(st)+1,off='일월화수목금토'.indexOf(wd(st));
+  if(S.day<st||S.day>en)S.day=S.ym===curP()?today():st;
   let h=[...'일월화수목금토'].map(c=>`<span>${c}</span>`).join('')+'<i></i>'.repeat(off);
-  for(let i=1;i<=n;i++){const d=S.ym+'-'+p2(i),r=a.filter(x=>x.d===d),o=sum(r,'e'),p=sum(r,'i');
-    h+=`<button data-act="day" data-v="${d}" class="${d===today()?'today':''} ${d===S.day?'sel':''}" aria-pressed="${d===S.day}" aria-label="${i}일${o?' 지출 '+won(o)+'원':''}${p?' 수입 '+won(p)+'원':''}"><b>${i}</b>${o?`<span class="num">${short(o)}</span>`:''}${p?`<span class="num in">+${short(p)}</span>`:''}</button>`}
+  for(let k=0;k<n;k++){const d=plus(st,k),i=+d.slice(8),r=a.filter(x=>x.d===d),o=sum(r,'e'),p=sum(r,'i');
+    h+=`<button data-act="day" data-v="${d}" class="${d===today()?'today':''} ${d===S.day?'sel':''}" aria-pressed="${d===S.day}" aria-label="${+d.slice(5,7)}월 ${i}일${o?' 지출 '+won(o)+'원':''}${p?' 수입 '+won(p)+'원':''}"><b>${i===1&&sd()!==1?+d.slice(5,7)+'/1':i}</b>${o?`<span class="num">${short(o)}</span>`:''}${p?`<span class="num in">+${short(p)}</span>`:''}</button>`}
   const r=a.filter(x=>x.d===S.day).sort(order);
-  $('v-cal').innerHTML=`<div class="cal">${h}</div><div class="day"><span>${+S.day.slice(8)}일 ${wd(S.day)}요일</span><span class="num">지출 ${won(sum(r,'e'))}</span></div>${r.map(x=>row(x)).join('')}<button class="link" data-act="addDay">이 날 내역 추가</button>`}
+  $('v-cal').innerHTML=`<div class="cal">${h}</div><div class="day"><span>${+S.day.slice(5,7)}월 ${+S.day.slice(8)}일 ${wd(S.day)}요일</span><span class="num">지출 ${won(sum(r,'e'))}</span></div>${r.map(x=>row(x)).join('')}<button class="link" data-act="addDay">이 날 내역 추가</button>`}
 function group(a,key){const g={};a.forEach(x=>g[x[key]]=(g[x[key]]||0)+x.a);return Object.entries(g).sort((x,y)=>y[1]-x[1])}
 function stat(){
-  const k=S.kind,w=k==='e'?'지출':'수입',a=items(S.ym).filter(x=>x.t===k),tot=sum(a,k),cur=S.ym===today().slice(0,7),pm=shift(S.ym,-1);
-  const prev=sum(items(pm).filter(x=>!cur||x.d.slice(8)<=today().slice(8)),k),now=cur?sum(a.filter(x=>x.d<=today()),k):tot,df=now-prev;
-  const cmp=prev?`${cur?'지난달 같은 날까지보다':'전달보다'} ${df?`${won(Math.abs(df))}원 ${df>0?'많아요':'적어요'}`:'차이가 없어요'}`:'비교할 전달 기록이 아직 없어요';
+  const k=S.kind,w=k==='e'?'지출':'수입',a=pitems(S.ym).filter(x=>x.t===k),tot=sum(a,k),cur=S.ym===curP(),pm=shift(S.ym,-1),gone=dnum(today())-dnum(pstart(S.ym));
+  const prev=sum(pitems(pm).filter(x=>!cur||dnum(x.d)-dnum(pstart(pm))<=gone),k),now=cur?sum(a.filter(x=>x.d<=today()),k):tot,df=now-prev;
+  const cmp=prev?`${cur?'지난 기간 이맘때보다':'지난 기간보다'} ${df?`${won(Math.abs(df))}원 ${df>0?'많아요':'적어요'}`:'차이가 없어요'}`:'비교할 지난 기간 기록이 아직 없어요';
   const bars=(g,bud)=>{const mx=g[0]?.[1]||1;return g.map(([c,v])=>{const b=bud&&+(S.prefs.catBudget||{})[c]||0;return `<div class="cat"><div class="pair"><b>${esc(c)} <span class="mut small">${Math.round(v/tot*100)}%</span></b><span class="num">${won(v)}원</span></div><div class="track"><i style="width:${v/mx*100}%;background:hsl(${hue(c)} 75% 64%)"></i></div>${b?`<p class="small ${v>b?'':'mut'}">${v>b?`<b>예산 ${won(b)}원을 ${won(v-b)}원 넘었어요</b>`:`예산 ${won(b)}원 중 ${won(b-v)}원 남음`}</p>`:''}</div>`}).join('')};
-  const six=[-5,-4,-3,-2,-1,0].map(n=>{const ym=shift(S.ym,n);return [ym,sum(items(ym),k)]}),mx=Math.max(1,...six.map(x=>x[1]));
+  const six=[-5,-4,-3,-2,-1,0].map(n=>{const ym=shift(S.ym,n);return [ym,sum(pitems(ym),k)]}),mx=Math.max(1,...six.map(x=>x[1]));
   $('v-stat').innerHTML=`<section class="blk"><div class="seg"><button data-act="kind" data-v="e" aria-pressed="${k==='e'}">지출</button><button data-act="kind" data-v="i" aria-pressed="${k==='i'}">수입</button></div></section>
-  <section class="blk"><h2 class="num">${+S.ym.slice(5)}월 ${w} ${won(tot)}원</h2><p class="mut">${cmp}</p>${a.length?bars(group(a,'c'),k==='e'):`<p class="mut" style="padding-top:12px">이 달 ${w} 기록이 없어요.</p>`}</section>
-  <section class="blk"><h2>최근 6개월 ${w}</h2><div class="six">${six.map(([ym,v])=>`<button data-act="go" data-v="${ym}" class="${ym===S.ym?'sel':''}" aria-label="${+ym.slice(5)}월 ${won(v)}원"><span class="col"><span class="num">${v?short(v):''}</span><i style="height:${v/mx*104}px"></i></span>${+ym.slice(5)}월</button>`).join('')}</div></section>
+  <section class="blk"><h2 class="num">${sd()===1?pname(S.ym)+' ':''}${w} ${won(tot)}원</h2>${sd()===1?'':`<p>${pname(S.ym)}</p>`}<p class="mut">${cmp}</p>${a.length?bars(group(a,'c'),k==='e'):`<p class="mut" style="padding-top:12px">이 기간 ${w} 기록이 없어요.</p>`}</section>
+  <section class="blk"><h2>최근 6개월 ${w}</h2><div class="six">${six.map(([ym,v])=>`<button data-act="go" data-v="${ym}" class="${ym===S.ym?'sel':''}" aria-label="${pname(ym)} ${won(v)}원"><span class="col"><span class="num">${v?short(v):''}</span><i style="height:${v/mx*104}px"></i></span>${+ym.slice(5)}월</button>`).join('')}</div>${sd()===1?'':`<p class="mut small" style="margin-top:8px">12월은 12.${sd()}부터 ${md(pend('2026-12'))}까지예요.</p>`}</section>
   ${a.length?`<section class="blk"><h2>결제 수단별</h2>${bars(group(a,'p'))}</section>`:''}`}
 function settings(){
   const bf=(id,l,v,c)=>`<div class="set"><label for="${id}">${esc(l)}</label><input class="field num" id="${id}" data-bud="${esc(c)}" inputmode="numeric" autocomplete="off" placeholder="정하지 않음" value="${v?won(v):''}"></div>`;
   const cat=(t,l)=>{const own=(t==='e'?S.prefs.catsE:S.prefs.catsI)||[];return `<div class="set"><label for="new${t}">새 ${l} 카테고리</label><input class="field" id="new${t}" maxlength="12" autocomplete="off" placeholder="이름" style="text-align:left"><button class="link" data-act="addCat" data-v="${t}">추가</button></div>${own.length?`<div class="chips" style="padding:10px 0">${own.map(c=>`<button data-act="rmCat" data-t="${t}" data-v="${esc(c)}" aria-label="${esc(c)} 카테고리 삭제">${esc(c)} ×</button>`).join('')}</div>`:''}`};
-  $('v-set').innerHTML=`<section class="blk"><h2>한 달 예산</h2>${bf('bud','전체',+S.prefs.budget,'')}<details><summary class="link" style="padding:12px 0;cursor:pointer">카테고리별 예산</summary>${cats('e').map((c,i)=>bf('bud'+i,c,+(S.prefs.catBudget||{})[c],c)).join('')}</details><button class="save" data-act="saveBud" style="width:100%;margin-top:12px">예산 저장</button></section>
+  $('v-set').innerHTML=`<section class="blk"><h2>월 정산 기간</h2><div class="set"><label for="startDay">한 달을 세는 기준</label><select class="field" id="startDay" style="width:190px">${Array.from({length:28},(_,i)=>i+1).map(n=>`<option value="${n}" ${n===sd()?'selected':''}>${n===1?'1일 ~ 말일':n+'일 ~ 다음 달 '+(n-1)+'일'}</option>`).join('')}</select></div><p class="mut small" style="margin-top:8px">예산, 내역, 달력, 통계가 모두 이 기간으로 묶여요. 바꿔도 적어 둔 내역은 그대로예요.</p></section>
+  <section class="blk"><h2>한 달 예산</h2>${bf('bud','전체',+S.prefs.budget,'')}<details><summary class="link" style="padding:12px 0;cursor:pointer">카테고리별 예산</summary>${cats('e').map((c,i)=>bf('bud'+i,c,+(S.prefs.catBudget||{})[c],c)).join('')}</details><button class="save" data-act="saveBud" style="width:100%;margin-top:12px">예산 저장</button></section>
   <section class="blk"><h2>매달 고정 항목</h2><p class="mut small">월세, 구독료, 월급처럼 매달 같은 항목을 등록해 두면 내역 화면에서 한 번에 기록할 수 있어요.</p>${recs().map(r=>`<button class="row" data-act="editRec" data-id="${esc(r.id)}">${badge(r.c)}<span>${esc(r.m||r.c)}<small>매달 ${r.day}일 · ${esc(r.p)}</small></span><b class="num ${r.t==='i'?'in':''}">${r.t==='i'?'+':'−'}${won(r.a)}</b></button>`).join('')}<button class="link" data-act="addRec">고정 항목 추가</button></section>
   <section class="blk"><h2>카테고리</h2><p class="mut small">금액이 아니라 분류 이름을 적는 곳이에요. 지출과 수입은 아래 + 버튼으로 적어요.</p>${cat('e','지출')}${cat('i','수입')}</section>
   <section class="blk"><h2>백업과 복원</h2><p class="mut small">기록은 이 아이폰 안에만 있어요. 앱을 지우거나 폰을 바꾸면 사라지니 한 달에 한 번은 백업해 iCloud Drive 같은 곳에 두세요.</p><p class="small" style="margin-top:6px"><b>${S.backup?'마지막 백업 '+esc(S.backup.replaceAll('-','.')):'아직 백업한 적이 없어요'}</b></p><button class="save" data-act="backup" style="width:100%;margin-top:10px">백업 파일 저장</button><button class="save sub" data-act="pick" style="width:100%;margin-top:8px">파일에서 불러오기</button><p class="mut small" style="margin-top:8px">백업 파일이나 이전 가계부의 CSV 파일을 고르면 지금 기록에 합쳐져요.</p><button class="link" data-act="csv">엑셀용 CSV로 내보내기</button></section>
   ${standalone?'':`<section class="blk"><h2>아이폰 홈 화면에 추가</h2><ol><li>Safari에서 이 페이지를 열어요.</li><li>공유 버튼을 누르고 ‘홈 화면에 추가’를 골라요.</li><li>‘웹 앱으로 열기’가 보이면 켜 둔 채 추가를 눌러요.</li></ol></section>`}
   <section class="blk"><h2>기록 보관</h2><p class="mut">적은 내용은 이 기기 밖으로 보내지 않아요. 로그인도, 인터넷 연결도 필요 없어요.</p></section>`}
 function render(){
-  const [y,m]=S.ym.split('-');$('ym').textContent=y+'년 '+ +m+'월';$('now').hidden=S.ym===today().slice(0,7);
+  const [y,m]=S.ym.split('-');$('ym').textContent=sd()===1?y+'년 '+ +m+'월':pname(S.ym);$('ym').setAttribute('aria-label',pstart(S.ym)+'부터 '+pend(S.ym)+'까지');const ey=pend(S.ym).slice(0,4);$('h1y').textContent=(ey===y?y:y+'~'+ey)+'년';$('now').hidden=S.ym===curP();
   for(const t of ['list','cal','stat','set'])$('v-'+t).hidden=t!==S.tab;
   document.querySelectorAll('nav [data-tab]').forEach(b=>b.dataset.tab===S.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   if(S.tab==='list'){hero();list()}else if(S.tab==='cal')cal();else if(S.tab==='stat')stat();
@@ -298,14 +311,14 @@ async function submit(){
   $('err').hidden=true;$('save').disabled=true;$('save').textContent='저장하는 중';
   const slow=setTimeout(()=>{if(E===me)fail('저장이 오래 걸려요. 끝날 때까지 창을 닫지 마세요.')},8000);
   try{
-    if(E.mode==='rec'){await upsert(root,{recurring:{[me.id]:{...v,day:+$('dom').value,since:me.old?.since||today().slice(0,7)}}})}
+    if(E.mode==='rec'){await upsert(root,{recurring:{[me.id]:{...v,day:+$('dom').value,since:me.old?.since||curP()}}})}
     else{
       const d=me.touched||me.old?$('date').value:today();
       if(!d)throw {msg:'날짜를 골라 주세요.'};
       const ym=d.slice(0,7);
       await putItem(ym,me.id,{...v,d,at:me.old?.at||Date.now()});
       if(me.old&&me.old.d.slice(0,7)!==ym)await putItem(me.old.d.slice(0,7),me.id,null);
-      if(E===me){S.ym=ym;S.day=d}
+      if(E===me){S.ym=pkey(d);S.day=d}
       if(v.t==='e')S.lastPay=v.p}
     clearTimeout(slow);
     if(E===me){$('dlg').close();toast('저장했어요')}
@@ -317,9 +330,10 @@ async function remove(){
   const {id,...old}=e.old;
   try{await put(null);toast('삭제했어요',()=>put(old))}catch(x){toast(why(x).replace('저장','삭제'))}}
 async function post(){
-  const d=due(),ym=S.ym,p={},z={};if(!d.length)return;
-  d.forEach((r,i)=>{p['r-'+r.id]={t:r.t,a:r.a,c:r.c,p:r.p,m:r.m,d:ym+'-'+p2(Math.min(r.day,last(ym))),at:Date.now()+i};z['r-'+r.id]=0});
-  try{await upsert(monthRef(ym),{items:p});toast(d.length+'건을 기록했어요',()=>upsert(monthRef(ym),{items:z}))}catch(e){toast(why(e))}}
+  const d=due(),p={},z={};if(!d.length)return;
+  d.forEach((r,i)=>{const day=recDate(r,S.ym),m=day.slice(0,7);(p[m]??={})['r-'+r.id]={t:r.t,a:r.a,c:r.c,p:r.p,m:r.m,d:day,at:Date.now()+i};(z[m]??={})['r-'+r.id]=0});
+  const put=async o=>{for(const m in o)await upsert(monthRef(m),{items:o[m]})};
+  try{await put(p);toast(d.length+'건을 기록했어요',()=>put(z))}catch(e){toast(why(e))}}
 async function csv(){
   const q=s=>{s=String(s??'');if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
   const a=Object.keys(S.months).flatMap(items).sort(order).reverse();
@@ -334,7 +348,8 @@ async function restore(f){
     const was=Store.dump();
     for(const [ym,m] of Object.entries(months))await upsert(monthRef(ym),m);
     if(Object.keys(prefs).length)await upsert(root,prefs);
-    const yms=Object.keys(months).sort();if(yms.length)S.ym=yms.at(-1)>today().slice(0,7)&&yms.includes(today().slice(0,7))?today().slice(0,7):yms.at(-1);
+    const ds=Object.values(months).flatMap(m=>Object.values(m.items).map(x=>x.d)).sort();
+    S.ym=!ds.length||ds.some(d=>pkey(d)===curP())?curP():pkey(ds.at(-1));
     S.tab='list';render();toast(count+'건을 불러왔어요',()=>Store.load(was))
   }catch(e){toast(e?.msg||'파일을 불러오지 못했어요.')}}
 const addCat=async t=>{const el=$('new'+t),n=el.value.trim();if(!n)return el.focus();
@@ -347,7 +362,7 @@ const saveBud=async()=>{const p={};$('v-set').querySelectorAll('[data-bud]').for
   if(!c)p.budget=n;else if(n!==(+(S.prefs.catBudget||{})[c]||0))(p.catBudget??={})[c]=n});
   if(await savePrefs(p))toast('예산을 저장했어요')};
 const acts={
-  mon:b=>go(shift(S.ym,+b.dataset.v)),now:()=>go(today().slice(0,7)),go:b=>go(b.dataset.v),
+  mon:b=>go(shift(S.ym,+b.dataset.v)),now:()=>go(curP()),go:b=>go(b.dataset.v),
   add:()=>S.tab==='cal'?acts.addDay():open({mode:'tx'}),
   addDay:()=>open({mode:'tx',touched:S.day!==today()},{d:S.day}),
   addRec:()=>open({mode:'rec'}),
@@ -368,7 +383,8 @@ $('amount').addEventListener('input',e=>comma(e.target));
 $('date').addEventListener('input',()=>{if(E)E.touched=true});
 $('q').addEventListener('input',list);$('kind').addEventListener('change',list);
 $('v-set').addEventListener('input',e=>{if(e.target.dataset.bud!==undefined)comma(e.target)});
-$('v-set').addEventListener('change',e=>{const c=e.target.dataset.bud;if(c===undefined)return;
+$('v-set').addEventListener('change',e=>{if(e.target.id==='startDay'){const was=sd();return savePrefs({startDay:+e.target.value}).then(ok=>{if(ok){S.ym=curP();S.day=today();render();toast('정산 기간을 바꿨어요',()=>upsert(root,{startDay:was}).then(()=>{S.ym=curP();render()}))}})}
+  const c=e.target.dataset.bud;if(c===undefined)return;
   const n=digits(e.target.value);savePrefs(c?{catBudget:{[c]:n}}:{budget:n}).then(ok=>ok&&toast('예산을 저장했어요'))});
 $('v-set').addEventListener('focusout',()=>setTimeout(()=>{if(S.skip&&S.tab==='set'&&document.activeElement?.tagName!=='INPUT'){S.skip=false;render()}},300));
 $('v-set').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'){if(/^new/.test(e.target.id))addCat(e.target.id.slice(3));else e.target.blur()}});
@@ -383,12 +399,14 @@ async function start(){
   root=Store.doc('ledger');S.backup=Store.meta('backup');
   root.onSnapshot(s=>{S.prefs=s.data()||{};S.loadedP=true;render()});
   root.collection('months').onSnapshot(s=>{S.months=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));S.loadedM=true;render()});
-  S.can=true;render();
+  S.can=true;S.ym=curP();render();
   $('notice').classList.add('warn');
   const old=S.backup?(Date.now()-new Date(S.backup+'T00:00'))/864e5>35:Object.keys(S.months).some(m=>m<today().slice(0,7));
   note(!standalone?'먼저 홈 화면에 추가한 뒤 아이콘으로 열어서 쓰세요. 여기에 적은 기록은 아이콘 앱으로 옮겨지지 않아요.':old?'백업한 지 오래됐어요. 설정에서 백업 파일을 저장해 두세요.':'')}
 start();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator){const had=navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!E&&!/INPUT|SELECT/.test(document.activeElement?.tagName))location.reload()});
+  navigator.serviceWorker.register('sw.js').catch(()=>{})}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!E)Store.refresh().then(render,render)});
 }
 </script>

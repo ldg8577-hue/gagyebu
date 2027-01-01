@@ -33,7 +33,7 @@ const Store=(()=>{
     for(const [ym,m] of Object.entries(obj(j.months))){if(!/^\d{4}-\d\d$/.test(ym))continue;const items={};
       for(const [id,x] of Object.entries(obj(obj(m).items))){if(!idOk(id))continue;const b=base(x);if(b&&dateOk(x.d)&&x.d.slice(0,7)===ym){items[id]={...b,d:x.d,at:num(x.at)};count++}}
       if(Object.keys(items).length)months[ym]={items}}
-    if(num(P.budget))prefs.budget=num(P.budget);
+    if(num(P.budget))prefs.budget=num(P.budget);if(num(P.startDay)>=1&&num(P.startDay)<=28)prefs.startDay=num(P.startDay);
     const cb=Object.entries(obj(P.catBudget)).filter(([k,v])=>k!=='__proto__'&&num(v)).map(([k,v])=>[k.slice(0,40),num(v)]);if(cb.length)prefs.catBudget=Object.fromEntries(cb);
     for(const k of ['catsE','catsI'])if(Array.isArray(P[k])){const own=obj(D.ledger)[k]||[];prefs[k]=[...new Set([...own,...P[k].map(c=>str(c,12)).filter(Boolean)])]}
     const rec={};for(const [id,x] of Object.entries(obj(P.recurring))){const b=base(x),day=num(x?.day);if(idOk(id)&&b&&day>=1&&day<=31)rec[id]={...b,day,since:/^\d{4}-\d\d$/.test(x.since)?x.since:''}}
